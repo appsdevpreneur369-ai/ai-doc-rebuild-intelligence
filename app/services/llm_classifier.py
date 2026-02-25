@@ -6,17 +6,18 @@ class LLMClassifier:
 
     ALLOWED_LABELS = {
         "contact_info",
-        "experience",
         "skill",
         "certification",
         "award",
-        "transaction",
         "generic",
         "unknown",
         "document_title",
         "section_heading",
-        "list_item"
+        "list_item",
+        "experience"
     }
+
+    DATE_RANGE_PATTERN = r"\d{2}/\d{4}\s*[-–]\s*(\d{2}/\d{4}|Till Date|till date)"
 
     def __init__(self, model_name="phi3"):
         self.model = model_name
@@ -32,7 +33,7 @@ class LLMClassifier:
             font_size = block["font_size"]
 
             # ==========================
-            # 🔥 RULE SHORTCUTS FIRST
+            # 🔥 STRICT RULE ENGINE FIRST
             # ==========================
 
             # 1️⃣ List items
@@ -52,14 +53,22 @@ class LLMClassifier:
                 continue
 
             # 3️⃣ ALL CAPS short → section heading
-            if text.isupper() and len(text.split()) <= 4:
+            if text.isupper() and len(text.split()) <= 4 and len(text) < 40:
                 results.append({
                     "text": text,
                     "semantic_type": "section_heading"
                 })
                 continue
 
-            # 4️⃣ Email detection
+            # 4️⃣ STRICT Experience Detection (DATE RANGE ONLY)
+            if re.search(self.DATE_RANGE_PATTERN, text):
+                results.append({
+                    "text": text,
+                    "semantic_type": "experience"
+                })
+                continue
+
+            # 5️⃣ Email detection
             if re.search(r"\S+@\S+\.\S+", text):
                 results.append({
                     "text": text,
@@ -67,21 +76,34 @@ class LLMClassifier:
                 })
                 continue
 
-            # 5️⃣ Phone detection
-            if re.search(r"\+?\d[\d\s\-]{7,}", text):
+            # 6️⃣ Strict phone detection
+            if re.search(r"^\s*(Mob|Mobile|Phone)?[:\-]?\s*\+?\d[\d\s\-]{7,}\s*$", text, re.IGNORECASE):
                 results.append({
                     "text": text,
                     "semantic_type": "contact_info"
                 })
                 continue
-
+            # Certification rule (strong)
+            # Strong certification rule
+            if re.search(r"\bCertified\b", text, re.IGNORECASE):
+                results.append({
+                    "text": text,
+                    "semantic_type": "certification"
+                })
+                continue
+            if re.search(r"\b(Award|Best|Excellence|Achievement)\b", text, re.IGNORECASE):
+                results.append({
+                    "text": text,
+                    "semantic_type": "award"
+                })
+                continue
             # ==========================
-            # 🔥 MINIMAL LLM CALL
+            # 🔥 LLM FOR AMBIGUOUS ONLY
             # ==========================
 
             prompt = (
                 "Choose ONE label exactly from this list:\n"
-                "[contact_info, experience, skill, certification, award, transaction, generic, unknown]\n\n"
+                "[skill, award, generic, unknown]\n\n"
                 f"Text: {text}\n\n"
                 "Answer with ONLY the exact label."
             )
@@ -91,14 +113,13 @@ class LLMClassifier:
                 messages=[{"role": "user", "content": prompt}],
                 options={
                     "temperature": 0,
-                    "num_predict": 3  # keep very small for speed
+                    "num_predict": 3
                 }
             )
 
             semantic_type = response["message"]["content"].strip().lower()
             semantic_type = semantic_type.split()[0]
 
-            # 🔥 HARD VALIDATION
             if semantic_type not in self.ALLOWED_LABELS:
                 semantic_type = "unknown"
 

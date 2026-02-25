@@ -2,7 +2,7 @@ import time
 from fastapi import APIRouter, UploadFile, File
 from pathlib import Path
 import shutil
-
+from app.services.section_aggregator import SectionAggregator
 from app.layout_extractor import PDFLayoutExtractor
 from app.services.block_cluster_engine import BlockClusterEngine
 from app.services.llm_classifier import LLMClassifier
@@ -46,9 +46,10 @@ async def upload_pdf(file: UploadFile = File(...)):
 
     total_end = time.time()
     print(f"Total Endpoint Time: {total_end - total_start:.2f} seconds")
-
+    aggregator = SectionAggregator()
+    structured_document = aggregator.aggregate(semantic_output)
     return {
         "message": "File processed successfully",
         "blocks_count": len(blocks),
-        "semantic_classification": semantic_output
+        "structured_document": structured_document
     }
